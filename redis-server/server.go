@@ -5,6 +5,8 @@ import (
 	"io"
 	"log"
 	"net"
+
+	"github.com/prasannakumar414/redis_server/core"
 )
 
 type Server struct {
@@ -41,7 +43,7 @@ func (s *Server) RunSyncTCPServer() {
 		for {
 			// listen over socket, read and return commmands continuosly until a error or client disconnects.
 			// readCommand uses conn.Read which is a blocking call that waits until a signal is sent from the client.
-			cmd, err := readCommand(c)
+			cmd, args, err := readCommand(c)
 			if err != nil {
 				c.Close()
 				s.concurrentClients -= 1
@@ -53,7 +55,8 @@ func (s *Server) RunSyncTCPServer() {
 				log.Println(err)
 			}
 			log.Println("Message sent by client is", cmd)
-			err = respondToCommand(c, cmd)
+			response, err := evaluateCommand(cmd, args)
+			err = respondToCommand(c, []byte(response))
 			if err != nil {
 				log.Println("error when sending response")
 			}
@@ -61,18 +64,34 @@ func (s *Server) RunSyncTCPServer() {
 	}
 }
 
-func readCommand(c net.Conn) (string, error) {
+func readCommand(c net.Conn) (string, []byte, error) {
 	// max size to read in one shot 512 bytes
 	var buf []byte = make([]byte, 512)
 	n, err := c.Read(buf[:])
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return string(buf[:n]), nil
+	log.Println("message size", n)
+	log.Println("message is", string(buf[:n]))
+	value, delta, err := core.DecodeOne(buf[:n])
+	if err != nil {
+		return "", nil, err
+	}
+	log.Println("delta is", delta)
+	return value.(string), buf[delta:n], nil
 }
 
-func respondToCommand(c net.Conn, cmd string) error {
-	if _, err := c.Write([]byte(cmd)); err != nil {
+func evaluateCommand(cmd string, args []byte) (string, error) {
+	switch cmd {
+	case "PING":
+		return "PONG", nil
+	default:
+		return "PONG", nil
+	}
+}
+
+func respondToCommand(c net.Conn, response []byte) error {
+	if _, err := c.Write(response); err != nil {
 		return err
 	}
 	return nil
